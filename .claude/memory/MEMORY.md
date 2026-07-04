@@ -40,6 +40,29 @@
 - **Unit Tests**: Services and business logic (if test projects exist)
 - **Integration Tests**: API endpoints with real/mock database
 - **Frontend**: Component tests with React Testing Library (if configured)
+- **Feature Testing**: NEVER mark feature complete until ALL tests pass (see FEATURE_TESTING_CHECKLIST.md)
+  - Terminal: Test API response, error handling, security
+  - Browser: Test in Swagger, test component rendering
+  - Verify: No console errors, CORS working, security enforced
+  - Validate: Response times < 500ms, error messages user-friendly
+
+### Feature Completion Workflow ⚠️ CRITICAL
+Before marking ANY feature as "DONE":
+1. ✅ Code compiles (`dotnet build`)
+2. ✅ Services start without errors
+3. ✅ Terminal test: API returns correct status codes
+4. ✅ Terminal test: Error handling (4xx not 5xx)
+5. ✅ Terminal test: Security (401 for missing auth)
+6. ✅ Browser test: Swagger UI works
+7. ✅ Browser test: Component renders
+8. ✅ Browser test: No console errors (F12 → Console)
+9. ✅ Browser test: CORS working
+10. ✅ Database: Data persisted correctly
+11. ✅ Code review: Follows conventions
+12. ✅ Only then: Commit, push, create PR
+
+See: `AGENTS.md` (Section: Feature Development & Testing Workflow)
+See: `FEATURE_TESTING_CHECKLIST.md` (Quick reference with all tests)
 
 ## Known Issues & Workarounds
 - **net7.0 EOL Warning**: Non-blocking; plan migration to .NET 8+ in next cycle

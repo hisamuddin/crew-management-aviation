@@ -1,411 +1,450 @@
-# AeroOps Solution Architecture & Developer Guide
+﻿# AGENTS.md - AeroOps Full Stack Setup & Operations Guide
 
 ## Quick Overview
-**AeroOps** is a crew management aviation system built on .NET 7 with a React/TypeScript frontend (Vite). It uses a reverse proxy gateway (YARP) to route requests to backend services, includes JWT authentication, Entity Framework Core data access, Kafka event publishing, and Redis caching.
+AeroOps is a crew management aviation system built on .NET 7 with a React/TypeScript frontend (Vite). It uses YARP reverse proxy gateway, JWT authentication, EF Core data access, Kafka events, and Redis caching.
 
----
+## Running the Full Stack
 
-## Solution Structure
+### Prerequisites
+- .NET 7 SDK installed
+- SQL Server running on LAPTOP-NIJ2TH19
+- Node.js 16+
+- AeroOps database created
+- Redis (optional)
+- Kafka (optional)
 
-```
-AeroOps.sln (root)
-├── src/
-│   ├── AeroOps.Api/           (Backend API Service)
-│   │   ├── Controllers.cs
-│   │   ├── Services.cs
-│   │   ├── Data.cs
-│   │   ├── Program.cs
-│   │   ├── AeroOps.Api.csproj
-│   │   └── bin/Debug/net7.0/
-│   │
-│   ├── AeroOps.Gateway/       (YARP Reverse Proxy)
-│   │   ├── Program.cs
-│   │   ├── appsettings.json
-│   │   ├── AeroOps.Gateway.csproj
-│   │   └── bin/Debug/net7.0/
-│   │
-│   └── aeroops-web/           (React Frontend - Vite)
-│       ├── src/
-│       │   ├── main.tsx
-│       │   ├── App.tsx
-│       │   ├── api.ts
-│       │   └── components/
-│       ├── package.json
-│       ├── vite.config.ts
-│       ├── tsconfig.json
-│       ├── Dockerfile
-│       └── nginx.conf
-```
+### Quick Start
 
----
+**Terminal 1 - Gateway:**
+\\\powershell
+cd src\AeroOps.Gateway
+dotnet run
+\\\
+
+**Terminal 2 - API:**
+\\\powershell
+cd src\AeroOps.Api
+dotnet run
+\\\
+
+**Terminal 3 - Frontend:**
+\\\powershell
+cd src\aeroops-web
+npm run dev
+\\\
+
+## Service Ports
+
+| Service | HTTP | HTTPS | Purpose |
+|---------|------|-------|---------|
+| Gateway | 52011 | 52009 | Reverse proxy |
+| API | 52010 | 52008 | Business logic |
+| Frontend | 3000 | N/A | React UI |
+
+## Testing Connectivity
+
+**Health Check:**
+\\\powershell
+\ = Invoke-WebRequest -Uri "http://localhost:52010/health" -UseBasicParsing
+Write-Host \.Content
+\\\
+
+**Swagger UI:**
+http://localhost:52010/swagger/index.html
+
+**Frontend:**
+http://localhost:3000
+
+## Database Configuration
+
+Connection String (appsettings.json):
+\\\json
+"SqlServer": "Server=LAPTOP-NIJ2TH19;Database=AeroOps;Integrated Security=true;TrustServerCertificate=True"
+\\\
+
+## Common Issues
+
+1. **DB Connection Failed**: Verify SQL Server is running: \sqlcmd -S LAPTOP-NIJ2TH19 -E\
+2. **Port Already in Use**: Kill process on port or use different port in launchSettings.json
+3. **CORS Error**: Ensure AllowedOrigins includes http://localhost:3000
+4. **Redis Error**: Optional - can be disabled in Program.cs if not needed
+5. **Kafka Error**: Optional - can be disabled in Program.cs if not needed
 
 ## Dependency Graph
 
-### Backend (.NET 7 Projects)
+### Backend (.NET 7)
+- JWT Authentication (7.0.20)
+- EF Core SQL Server (7.0.20)
+- Confluent.Kafka (2.4.0)
+- StackExchange.Redis (2.8.0)
+- Swashbuckle.AspNetCore (6.5.0)
+- prometheus-net.AspNetCore (8.2.1)
+- BCrypt.Net-Next (4.0.3)
 
-#### AeroOps.Api → Direct Dependencies
-```
-AeroOps.Api (net7.0)
-├── Microsoft.AspNetCore.Authentication.JwtBearer (7.0.20)
-├── Microsoft.EntityFrameworkCore.SqlServer (7.0.20)
-├── Microsoft.EntityFrameworkCore.Design (7.0.20)
-├── Confluent.Kafka (2.4.0)
-├── StackExchange.Redis (2.8.0)
-├── Swashbuckle.AspNetCore (6.5.0) [Swagger/OpenAPI]
-├── prometheus-net.AspNetCore (8.2.1) [Metrics]
-└── BCrypt.Net-Next (4.0.3) [Password Hashing]
-```
+### Frontend (Node.js)
+- React (^18.3.1)
+- React Router (^6.23.1)
+- Material-UI (^5.15.20)
+- Axios (^1.7.2)
+- TypeScript (^5.4.5)
+- Vite (^5.3.1)
 
-#### AeroOps.Gateway → Direct Dependencies
-```
-AeroOps.Gateway (net7.0)
-└── Yarp.ReverseProxy (2.1.0)
-```
+## Automated Startup Script
 
-#### Runtime Service Dependencies (External)
-```
-├── SQL Server (Connection: builder.Configuration["SqlServer"])
-├── Redis (Connection: builder.Configuration["Redis"])
-└── Kafka Broker (Config: builder.Configuration["Kafka:BootstrapServers"])
-```
+Create \start-stack.ps1\:
+\\\powershell
+Write-Host "Starting AeroOps Stack..." -ForegroundColor Green
+Start-Process powershell -ArgumentList "-NoExit", "-Command cd 'src\AeroOps.Gateway'; dotnet run"
+Start-Process powershell -ArgumentList "-NoExit", "-Command cd 'src\AeroOps.Api'; dotnet run"
+Start-Process powershell -ArgumentList "-NoExit", "-Command cd 'src\aeroops-web'; npm run dev"
+Write-Host "Gateway: http://localhost:52011" -ForegroundColor Yellow
+Write-Host "API: http://localhost:52010" -ForegroundColor Yellow
+Write-Host "Frontend: http://localhost:3000" -ForegroundColor Yellow
+\\\
 
-### Frontend (Node.js/React)
+## Build Commands
 
-#### aeroops-web → npm Dependencies
-```
-aeroops-web
-├── React (^18.3.1)
-├── React Router DOM (^6.23.1)
-├── Axios (^1.7.2) [HTTP Client]
-├── Material-UI (^5.15.20)
-│   ├── @mui/material
-│   ├── @mui/icons-material
-│   ├── @emotion/react (^11.11.4)
-│   └── @emotion/styled (^11.11.5)
-├── TypeScript (^5.4.5)
-├── Vite (^5.3.1) [Build Tool]
-└── ESLint (dev)
-```
-
----
-
-## Service Architecture
-
-### API Flow
-```
-Browser/Client
-	↓
-Gateway (YARP) :5000
-	├─→ Routes to /api/* → API Service :5001
-	├─→ Health checks
-	└─→ Request forwarding/load balancing
-	↓
-AeroOps.Api :5001
-	├─→ Authentication (JWT)
-	├─→ Controllers (endpoints)
-	├─→ Services (business logic)
-	│   ├─→ AuditService
-	│   ├─→ PassCache
-	│   ├─→ TokenService
-	│   └─→ IEventPublisher (KafkaEventPublisher)
-	├─→ Database (SQL Server via EF Core)
-	├─→ Caching (Redis via StackExchange.Redis)
-	└─→ Event Publishing (Kafka)
-```
-
----
-
-## Key Features & Skills Map
-
-| Feature | Technology | Files | Skill Level |
-|---------|-----------|-------|------------|
-| **Authentication** | JWT Bearer Tokens | Program.cs, Controllers.cs | Security |
-| **API Documentation** | Swagger/OpenAPI | Program.cs (SwaggerDoc config) | API Design |
-| **Database Access** | EF Core + SQL Server | Data.cs, Services.cs | Data Layer |
-| **Caching** | Redis (StackExchange.Redis) | Services.cs, Program.cs | Performance |
-| **Event Publishing** | Kafka (Confluent.Kafka) | Services.cs, Program.cs | Message Queues |
-| **Reverse Proxy** | YARP (Yet Another Reverse Proxy) | Gateway/Program.cs | Infrastructure |
-| **Frontend UI** | React + TypeScript + Vite | src/aeroops-web/ | Frontend |
-| **Password Security** | BCrypt | Services.cs | Security |
-| **Monitoring** | Prometheus Metrics | Program.cs (/metrics endpoint) | DevOps |
-
----
-
-## Critical Configuration Points
-
-### Program.cs (AeroOps.Api) - Key Configurations
-
-```csharp
-// 1. Database Connection
-builder.Configuration.GetConnectionString("SqlServer")
-// Expects: appsettings.json → ConnectionStrings:SqlServer
-
-// 2. Redis Connection  
-builder.Configuration.GetConnectionString("Redis")
-// Expects: appsettings.json → ConnectionStrings:Redis
-
-// 3. Kafka Bootstrap Servers
-builder.Configuration["Kafka:BootstrapServers"]
-// Expects: appsettings.json → Kafka:BootstrapServers
-
-// 4. JWT Configuration
-builder.Configuration["Jwt:Issuer"]
-builder.Configuration["Jwt:Audience"]
-builder.Configuration["Jwt:Key"]
-// Expects: appsettings.json → Jwt section
-
-// 5. CORS Allowed Origins
-builder.Configuration.GetSection("AllowedOrigins").Get<string[]>()
-// Defaults: ["http://localhost:3000"] if not configured
-```
-
-### Frontend Configuration
-
-**src/aeroops-web/src/api.ts** - Axios base URL to backend:
-```typescript
-// Should point to Gateway or direct API
-// Example: http://localhost:5000 (Gateway) or http://localhost:5001 (Direct API)
-```
-
----
-
-## Build & Run Checklist
-
-### Prerequisites
-- ✅ .NET 7 SDK (dotnet 7.x)
-- ✅ Node.js 16+ (for frontend)
-- ✅ Visual Studio 2026 (or VS Code)
-- ✅ SQL Server (local or remote)
-- ✅ Redis (local or remote)
-- ✅ Kafka broker (optional, for event publishing)
-
-### Backend Setup
-```powershell
-# Restore packages
-dotnet restore "AeroOps.sln"
-
-# Build
+\\\powershell
 dotnet build "AeroOps.sln" -c Debug
+dotnet test "AeroOps.sln"
+dotnet run -p src/AeroOps.Api/AeroOps.Api.csproj
+\\\
 
-# Run Gateway (default port 5000)
-cd src/AeroOps.Gateway
-dotnet run
+## Frontend Commands
 
-# Run API in another terminal (default port 5001)
-cd src/AeroOps.Api
-dotnet run
-```
-
-### Frontend Setup
-```powershell
-# Install dependencies
+\\\powershell
 cd src/aeroops-web
 npm install
-
-# Start dev server (port 3000)
 npm run dev
-
-# Build for production
 npm run build
-```
+npm run lint
+\\\
 
----
+## ⚡ Feature Development & Testing Workflow
 
-## C# Language Features Used
+**🔴 IMPORTANT**: Never mark a feature as "complete" until ALL tests and validations pass!
 
-| Feature | Minimum Version | Usage |
-|---------|-----------------|-------|
-| Primary Constructors | C# 12.0 | Controllers.cs, Services.cs, Data.cs |
-| Nullable Reference Types | C# 8.0+ | Enabled throughout (Nullable enable) |
-| Implicit Usings | C# 10.0+ | Enabled throughout (ImplicitUsings enable) |
-| Null-Coalescing `??` | C# 8.0+ | Configuration defaults |
-| Target-Typed new() | C# 9.0+ | ProducerConfig initialization |
+### Step 1: Code Implementation
+- Write your code (Controller, Service, Component, etc.)
+- Follow patterns from `.claude/skills/SKILLS.md`
+- Follow conventions from `.claude/memory/MEMORY.md`
+- Ensure no build errors: `dotnet build -c Debug`
 
-**Project Configuration**: Both `.csproj` files have `<LangVersion>12.0</LangVersion>` set to support primary constructors.
-
----
-
-## Common Issues & Fixes
-
-### Build Errors
-| Error | Cause | Fix |
-|-------|-------|-----|
-| CS9058: Primary constructors not available | C# version too low | Set `<LangVersion>12.0</LangVersion>` in .csproj |
-| CS0144: Cannot create instance of interface | Target-typed new() confusion | Use explicit type: `new ProducerConfig { ... }` |
-| NETSDK1138: net7.0 out of support | SDK warning (non-blocking) | Plan upgrade to .NET 8 or later |
-
-### Runtime Errors
-| Error | Cause | Fix |
-|-------|-------|-----|
-| Connection refused (SQL Server) | Database not running | Start SQL Server or configure connection string |
-| Connection refused (Redis) | Cache not running | Start Redis or configure connection string |
-| Kafka broker unreachable | Kafka not running | Optional—disable if not needed, or start broker |
-| CORS errors in browser | Frontend origin not allowed | Add frontend origin to `AllowedOrigins` config |
-
----
-
-## Project File Structure
-
-### AeroOps.Api.csproj
-```xml
-<Project Sdk="Microsoft.NET.Sdk.Web">
-  <PropertyGroup>
-	<TargetFramework>net7.0</TargetFramework>
-	<Nullable>enable</Nullable>
-	<ImplicitUsings>enable</ImplicitUsings>
-	<LangVersion>12.0</LangVersion>
-  </PropertyGroup>
-  <!-- Package references for JWT, EF Core, Kafka, Redis, Swagger, Prometheus, BCrypt -->
-</Project>
-```
-
-### AeroOps.Gateway.csproj
-```xml
-<Project Sdk="Microsoft.NET.Sdk.Web">
-  <PropertyGroup>
-	<TargetFramework>net7.0</TargetFramework>
-	<Nullable>enable</Nullable>
-	<ImplicitUsings>enable</ImplicitUsings>
-	<LangVersion>12.0</LangVersion>
-  </PropertyGroup>
-  <ItemGroup>
-	<PackageReference Include="Yarp.ReverseProxy" Version="2.1.0" />
-  </ItemGroup>
-</Project>
-```
-
----
-
-## API Endpoints Summary
-
-| Method | Endpoint | Purpose |
-|--------|----------|---------|
-| GET | `/health` | Health check endpoint (returns JSON with status) |
-| GET | `/metrics` | Prometheus metrics endpoint |
-| GET/POST/etc | `/api/*` | API controller endpoints (routed via Gateway) |
-| GET | `/.well-known/openapi.json` | OpenAPI/Swagger schema |
-
----
-
-## Frontend Routes & Components
-
-| Route | Component | Purpose |
-|-------|-----------|---------|
-| `/` | App.tsx | Main application entry |
-| `/*` | React Router handling | Client-side routing (react-router-dom v6) |
-
----
-
-## Key Services (AeroOps.Api)
-
-### AuditService
-- Tracks user actions for compliance and audit logs.
-
-### PassCache
-- Caches crew pass/credential data using Redis.
-
-### TokenService
-- Manages JWT token generation and validation.
-
-### IEventPublisher / KafkaEventPublisher
-- Publishes domain events to Kafka broker for downstream subscribers.
-
----
-
-## Development Workflow
-
-1. **Edit code** → Controllers.cs, Services.cs, api.ts, App.tsx, etc.
-2. **Build** → `dotnet build` (backend) or `npm run build` (frontend)
-3. **Run locally** → `dotnet run` (backend) + `npm run dev` (frontend)
-4. **Test** → Manual testing in browser or unit tests (if configured)
-5. **Push** → Git commit/push to master branch
-
----
-
-## Environment Variables / Configuration
-
-Typically stored in `appsettings.json` (API) or environment files (Frontend):
-
-### Backend (appsettings.json)
-```json
-{
-  "ConnectionStrings": {
-	"SqlServer": "Server=...;Database=AeroOps;...",
-	"Redis": "localhost:6379"
-  },
-  "Kafka": {
-	"BootstrapServers": "localhost:9092"
-  },
-  "Jwt": {
-	"Issuer": "...",
-	"Audience": "...",
-	"Key": "..."
-  },
-  "AllowedOrigins": ["http://localhost:3000"]
-}
-```
-
-### Frontend (Environment)
-```env
-VITE_API_URL=http://localhost:5000  # Gateway or direct API
-```
-
----
-
-## Useful Commands
-
+### Step 2: Rebuild & Start Services
 ```powershell
-# Backend
-dotnet restore "AeroOps.sln"                    # Restore NuGet packages
-dotnet build "AeroOps.sln" -c Debug            # Build solution
-dotnet run -p src/AeroOps.Api/AeroOps.Api.csproj # Run API
-dotnet run -p src/AeroOps.Gateway/AeroOps.Gateway.csproj # Run Gateway
+# Rebuild
+dotnet build "AeroOps.sln" -c Debug
 
-# Frontend
-cd src/aeroops-web
-npm install                                      # Install dependencies
-npm run dev                                      # Start dev server
-npm run build                                    # Build for production
-npm run lint                                     # Run ESLint
+# Terminal 1 - Restart Gateway (if needed)
+cd src\AeroOps.Gateway
+dotnet run
 
-# Docker (if needed)
-docker build -f src/aeroops-web/Dockerfile -t aeroops-web .  # Build frontend image
-docker run -p 3000:80 aeroops-web               # Run frontend container
+# Terminal 2 - Restart API (if needed)
+cd src\AeroOps.Api
+dotnet run
+
+# Terminal 3 - Frontend (always running)
+cd src\aeroops-web
+npm run dev
 ```
 
+### Step 3: Backend API Testing (IN THIS ORDER)
+
+#### 3.1 - Terminal Test: Check API Response
+```powershell
+# Test health check first
+$response = Invoke-WebRequest -Uri "http://localhost:52010/health" -UseBasicParsing
+Write-Host $response.Content
+
+# Test your new endpoint
+$response = Invoke-WebRequest -Uri "http://localhost:52010/api/your-endpoint" -UseBasicParsing
+Write-Host $response.Content
+$response.StatusCode  # Should be 200, 201, etc. (not 500)
+```
+
+✅ **Check**: Response status code is correct (200, 201, 400, etc.)
+
+#### 3.2 - Terminal Test: Validate JSON Response
+```powershell
+# Parse JSON response
+$response = Invoke-WebRequest -Uri "http://localhost:52010/api/your-endpoint" -UseBasicParsing
+$json = $response.Content | ConvertFrom-Json
+Write-Host ($json | ConvertTo-Json -Depth 10)
+```
+
+✅ **Check**: JSON structure is valid and contains expected fields
+
+#### 3.3 - Terminal Test: Error Handling
+```powershell
+# Test with invalid input
+$response = Invoke-WebRequest -Uri "http://localhost:52010/api/your-endpoint?id=999" -UseBasicParsing -ErrorAction SilentlyContinue
+$response.StatusCode  # Should be 404 or 422, NOT 500
+Write-Host $response.Content
+```
+
+✅ **Check**: Errors return proper status codes (400, 404, 422, etc.) with error messages
+
+#### 3.4 - Terminal Test: Security Validation
+```powershell
+# Test without authentication (if endpoint requires auth)
+$response = Invoke-WebRequest -Uri "http://localhost:52010/api/protected-endpoint" -UseBasicParsing -ErrorAction SilentlyContinue
+$response.StatusCode  # Should be 401 (Unauthorized)
+
+# Test with invalid token
+$headers = @{ "Authorization" = "Bearer invalid_token_here" }
+$response = Invoke-WebRequest -Uri "http://localhost:52010/api/protected-endpoint" -Headers $headers -UseBasicParsing -ErrorAction SilentlyContinue
+$response.StatusCode  # Should be 401 (Unauthorized)
+```
+
+✅ **Check**: Protected endpoints reject requests without valid tokens
+
+#### 3.5 - Terminal Test: Database Validation
+```powershell
+# Check that data was saved correctly
+sqlcmd -S LAPTOP-NIJ2TH19 -E -Q "SELECT * FROM YourTable ORDER BY CreatedAt DESC"
+```
+
+✅ **Check**: Data persisted correctly in SQL Server
+
+### Step 4: Browser Testing (API & Swagger)
+
+#### 4.1 - Browser: Swagger UI Testing
+1. Open: **http://localhost:52010/swagger/index.html**
+2. Expand your new endpoint
+3. Click "Try it out"
+4. Enter test data
+5. Click "Execute"
+
+✅ **Check**:
+- Endpoint appears in Swagger
+- "Try it out" executes successfully
+- Response code is correct
+- Response body is valid JSON
+
+#### 4.2 - Browser: Test with Different Inputs
+1. In Swagger UI, test with:
+   - Valid input
+   - Invalid input (missing fields)
+   - Boundary values (very large, very small)
+   - Empty/null values
+
+✅ **Check**: All error cases return proper 4xx status codes with clear error messages
+
+#### 4.3 - Browser: CORS Validation
+1. Open frontend: **http://localhost:3000**
+2. Open DevTools: **F12 → Console tab**
+3. Call your API endpoint from the browser console
+4. Check for CORS errors
+
+```javascript
+// In browser console
+fetch('http://localhost:52010/api/your-endpoint')
+  .then(r => r.json())
+  .then(d => console.log(d))
+  .catch(e => console.error(e))
+```
+
+✅ **Check**: No CORS errors in console
+
+### Step 5: Frontend Component Testing (React)
+
+#### 5.1 - Browser: Component Renders
+1. Open: **http://localhost:3000**
+2. Navigate to your new component
+3. Check browser console (F12 → Console)
+
+✅ **Check**:
+- Component loads without JavaScript errors
+- UI renders as expected
+- No red error messages in console
+
+#### 5.2 - Browser: User Interactions
+1. Interact with your component (click, type, scroll, etc.)
+2. Watch Network tab (F12 → Network)
+3. Verify API calls are made
+
+✅ **Check**:
+- User actions trigger correct API calls
+- Network tab shows requests/responses
+- Response status codes are 2xx (success)
+- No failed requests (red X marks)
+
+#### 5.3 - Browser: Error Handling
+1. Intentionally break the API (stop the backend)
+2. Try to use your component
+3. Check for proper error message display
+
+✅ **Check**: Component shows user-friendly error message (not a JavaScript crash)
+
+#### 5.4 - Browser: Form Validation
+1. Try to submit form with invalid data
+2. Check for validation error messages
+
+✅ **Check**: Form prevents invalid submission and shows helpful errors
+
+### Step 6: Security Checklist
+
+#### 6.1 - Authentication & Authorization
+- [ ] Protected endpoints require valid JWT token
+- [ ] Unauthenticated requests get 401 (Unauthorized)
+- [ ] Invalid tokens get 401 (Unauthorized)
+- [ ] User can only access their own data (not others')
+
+#### 6.2 - Input Validation
+- [ ] All inputs are validated (not null, not empty, correct type)
+- [ ] Invalid inputs return 400 (Bad Request) with error message
+- [ ] SQL injection attempts are prevented (use parameterized queries)
+- [ ] XSS attempts are prevented (sanitize user input)
+
+#### 6.3 - API Security
+- [ ] CORS configured correctly (only allow frontend origin)
+- [ ] Sensitive data is not logged
+- [ ] Passwords/secrets are hashed (BCrypt)
+- [ ] Rate limiting is in place (if applicable)
+- [ ] API errors don't expose system details
+
+#### 6.4 - Data Security
+- [ ] Connection strings use Windows Authentication (not hardcoded passwords)
+- [ ] Sensitive configuration is in environment variables, not code
+- [ ] Passwords are stored with BCrypt, not plain text
+- [ ] Database queries use parameterized queries (EF Core does this)
+
+### Step 7: Performance & Optimization
+
+#### 7.1 - API Response Time
+```powershell
+# Measure response time
+$start = Get-Date
+$response = Invoke-WebRequest -Uri "http://localhost:52010/api/your-endpoint" -UseBasicParsing
+$end = Get-Date
+($end - $start).TotalMilliseconds  # Should be < 500ms for most operations
+```
+
+✅ **Check**: Response time is acceptable (< 500ms for normal operations)
+
+#### 7.2 - Check for N+1 Queries
+1. Open SQL Server Profiler (or check API logs)
+2. Call your endpoint
+3. Count number of database queries
+
+✅ **Check**: Number of queries matches expectations (should be minimal)
+
+#### 7.3 - Browser DevTools: Performance
+1. Open DevTools (F12 → Performance tab)
+2. Interact with component
+3. Look for long-running tasks
+
+✅ **Check**: No JavaScript blocking (should take < 100ms)
+
+### Step 8: Documentation & Code Review
+
+#### 8.1 - Code Quality Checklist
+- [ ] Code follows `.claude/memory/MEMORY.md` conventions
+- [ ] Code uses patterns from `.claude/skills/SKILLS.md`
+- [ ] No hardcoded values (use configuration)
+- [ ] No console.log() statements left in code
+- [ ] Comments explain "why", not "what"
+- [ ] No dead code or commented-out code
+
+#### 8.2 - API Documentation
+- [ ] Endpoint has Swagger/XML comments
+- [ ] Request/response models are documented
+- [ ] Error responses are documented
+- [ ] Authentication requirements are documented
+
+#### 8.3 - Frontend Documentation
+- [ ] Component props are typed (TypeScript)
+- [ ] Component has JSDoc comments
+- [ ] Complex logic is explained
+
+### Step 9: Final Verification Checklist
+
+Before marking feature as **COMPLETE**, verify ALL of these:
+
+```
+BACKEND API
+===========
+☑ Build succeeds (dotnet build -c Debug)
+☑ API starts without errors (dotnet run)
+☑ Health check returns 200 OK
+☑ New endpoint works (returns correct status code)
+☑ Error cases return proper 4xx status codes
+☑ JSON responses are valid
+☑ Swagger UI shows new endpoint
+☑ Protected endpoints require authentication
+☑ Invalid tokens get rejected (401)
+☑ Database saves/retrieves data correctly
+☑ No SQL errors in logs
+☑ No unhandled exceptions in logs
+
+FRONTEND
+========
+☑ npm run dev starts without errors
+☑ http://localhost:3000 loads
+☑ New component renders
+☑ No JavaScript errors in console (F12 → Console)
+☑ Component calls correct API endpoint
+☑ API requests show in Network tab (F12 → Network)
+☑ Responses are 2xx status codes
+☑ Component displays API response correctly
+☑ Error scenarios show user-friendly messages
+☑ Form validation works (if applicable)
+
+SECURITY
+========
+☑ Authentication is enforced (where needed)
+☑ Input validation is working
+☑ No sensitive data in logs
+☑ No hardcoded passwords/secrets
+☑ CORS errors don't occur
+☑ Error messages don't expose system details
+☑ SQL injection attempts are prevented
+
+PERFORMANCE
+===========
+☑ API response time < 500ms
+☑ Number of DB queries is minimal
+☑ Frontend JavaScript execution < 100ms
+☑ No memory leaks in browser console
+
+CODE QUALITY
+============
+☑ Code follows team conventions
+☑ Code uses established patterns
+☑ No commented-out code
+☑ No console.log() statements
+☑ Comments explain "why"
+☑ TypeScript types are correct
+☑ No build warnings (except net7.0 EOL)
+```
+
+### Step 10: Mark Feature as COMPLETE ✅
+
+Only after ALL checks above pass, you can:
+1. Commit changes: `git commit -m "feat: Add new feature description"`
+2. Push to branch: `git push origin feature-branch`
+3. Create Pull Request
+4. Mark feature as DONE in task tracker
+
 ---
 
-## Troubleshooting Checklist
+## Status
 
-- [ ] .NET 7 SDK installed? (`dotnet --version`)
-- [ ] Node.js installed? (`node --version`)
-- [ ] SQL Server running and accessible?
-- [ ] Redis running and accessible?
-- [ ] Ports 5000, 5001, 3000 available (or configure in launchSettings.json)?
-- [ ] appsettings.json has correct connection strings?
-- [ ] Browser console for frontend errors (F12 → Console tab)?
-- [ ] Network tab to check API calls and CORS issues?
+✅ Full stack operational  
+✅ Database connected (LAPTOP-NIJ2TH19)  
+✅ API health check working  
+✅ Swagger documentation ready  
+✅ Frontend ready  
+✅ Testing workflow documented  
 
----
+## References
 
-## References & Documentation
-
-- [.NET 7 Docs](https://learn.microsoft.com/en-us/dotnet/core/whats-new/dotnet-7)
-- [Entity Framework Core](https://learn.microsoft.com/en-us/ef/core/)
-- [YARP (Reverse Proxy)](https://microsoft.github.io/reverse-proxy/)
-- [React Documentation](https://react.dev)
-- [Vite Guide](https://vitejs.dev/guide/)
-- [Confluent Kafka .NET Client](https://docs.confluent.io/kafka-clients/dotnet/current/overview.html)
-- [StackExchange.Redis](https://stackexchange.github.io/StackExchange.Redis/)
+- .claude/CLAUDE.md - Project brief
+- .claude/memory/MEMORY.md - Team preferences
+- .claude/skills/SKILLS.md - Code patterns
+- .claude/agents/AGENTS.md - Task handlers
+- AGENTS.md - This file (for quick startup reference + feature testing)
 
 ---
-
-## Contact & Support
-
-For issues, questions, or feature requests, refer to the Git repository master branch or contact the development team.
-
----
-
-**Last Updated**: After build success and frontend launch (localhost:3000)  
-**Status**: ✅ Solution restored, built, and running  
-**Next**: Configure appsettings.json with actual connection strings and run services
+Last Updated: After full stack startup and comprehensive testing workflow  
+Status: All services running, tested, and feature development workflow defined

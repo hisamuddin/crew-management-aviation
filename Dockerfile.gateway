@@ -1,0 +1,52 @@
+# Multi-stage build for AeroOps.Gateway
+# Stage 1: Build
+FROM mcr.microsoft.com/dotnet/sdk:7.0 AS builder
+
+WORKDIR /src
+
+# Copy solution and project files
+COPY AeroOps.sln .
+COPY src/AeroOps.Api/AeroOps.Api.csproj src/AeroOps.Api/
+COPY src/AeroOps.Gateway/AeroOps.Gateway.csproj src/AeroOps.Gateway/
+
+# Restore dependencies
+RUN dotnet restore "AeroOps.sln"
+
+# Copy all source code
+COPY src/ src/
+
+# Build the project
+RUN dotnet build "src/AeroOps.Gateway/AeroOps.Gateway.csproj" -c Release -o /app/build
+
+# Stage 2: Publish
+FROM builder AS publish
+RUN dotnet publish "src/AeroOps.Gateway/AeroOps.Gateway.csproj" -c Release -o /app/publish
+
+# Stage 3: Runtime
+FROM mcr.microsoft.com/dotnet/aspnet:7.0 AS runtime
+
+WORKDIR /app
+
+# Copy published files
+COPY --from=publish /app/publish .
+
+# Copy gateway configuration
+COPY src/AeroOps.Gateway/appsettings.json .
+COPY src/AeroOps.Gateway/appsettings.*.json ./
+
+# Health check
+HEALTHCHECK --interval=30s --timeout=3s --start-period=40s --retries=3 \
+	CMD curl -f http://localhost/health || exit 1
+
+# Install curl for health check
+RUN apt-get update && apt-get install -y curl && rm -rf /var/lib/apt/lists/*
+
+# Expose ports
+EXPOSE 80 443
+
+# Set environment
+ENV ASPNETCORE_URLS=http://+:80;https://+:443
+ENV ASPNETCORE_ENVIRONMENT=Production
+
+# Entry point
+ENTRYPOINT ["dotnet", "AeroOps.Gateway.dll"]

@@ -1,0 +1,36 @@
+# Multi-stage build for Frontend
+# Stage 1: Build
+FROM node:18-alpine AS builder
+
+WORKDIR /app
+
+# Copy package files
+COPY src/aeroops-web/package*.json ./
+
+# Install dependencies
+RUN npm install
+
+# Copy source code
+COPY src/aeroops-web/ .
+
+# Build production bundle
+RUN npm run build
+
+# Stage 2: Runtime (Nginx)
+FROM nginx:alpine
+
+# Copy nginx config
+COPY docker/nginx.conf /etc/nginx/nginx.conf
+
+# Copy built application
+COPY --from=builder /app/dist /usr/share/nginx/html
+
+# Health check
+HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 \
+	CMD wget --quiet --tries=1 --spider http://localhost:80/health || exit 1
+
+# Expose port
+EXPOSE 80
+
+# Start nginx
+CMD ["nginx", "-g", "daemon off;"]
