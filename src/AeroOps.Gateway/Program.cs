@@ -1,0 +1,1 @@
+var b=WebApplication.CreateBuilder(args);b.Services.AddReverseProxy().LoadFromConfig(b.Configuration.GetSection("ReverseProxy"));var app=b.Build();app.MapGet("/gateway/health",()=>Results.Ok(new{status="healthy"}));app.MapReverseProxy();app.Run();

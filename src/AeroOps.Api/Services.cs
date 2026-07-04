@@ -1,0 +1,16 @@
+using System.IdentityModel.Tokens.Jwt; using System.Security.Claims; using System.Security.Cryptography; using System.Text; using System.Text.Json; using Confluent.Kafka; using Microsoft.EntityFrameworkCore; using Microsoft.IdentityModel.Tokens; using StackExchange.Redis;
+namespace AeroOps.Api;
+
+public sealed class TokenService(IConfiguration config) { public string Create(User u) { var key=new SymmetricSecurityKey(Encoding.UTF8.GetBytes(config["Jwt:Key"]!)); var claims=new[]{new Claim(JwtRegisteredClaimNames.Sub,u.Id.ToString()),new Claim(JwtRegisteredClaimNames.Email,u.Email),new Claim(ClaimTypes.Name,u.DisplayName),new Claim(ClaimTypes.Role,u.Role)}; return new JwtSecurityTokenHandler().WriteToken(new JwtSecurityToken(config["Jwt:Issuer"],config["Jwt:Audience"],claims,expires:DateTime.UtcNow.AddHours(8),signingCredentials:new SigningCredentials(key,SecurityAlgorithms.HmacSha256))); } }
+public interface IEventPublisher { Task Publish(string topic, object data); }
+public sealed class KafkaEventPublisher(IProducer<Null,string> producer) : IEventPublisher { public Task Publish(string topic,object data)=>producer.ProduceAsync(topic,new(){Value=JsonSerializer.Serialize(data)}); }
+public sealed class AuditService(AeroDbContext db,IHttpContextAccessor http) { public async Task Write(string action,string type,string id,object? data=null,string airport="DEL",string region="IN-NORTH") { db.AuditLogs.Add(new(){Actor=http.HttpContext?.User.Identity?.Name??"system",Action=action,EntityType=type,EntityId=id,Data=JsonSerializer.Serialize(data),AirportCode=airport,Region=region}); await db.SaveChangesAsync(); } }
+public static class BusinessRules
+{
+ public static void EnsureRest(CrewMember c,DateTime dutyStart,int minimumHours=10) { if(dutyStart-c.LastDutyEndedUtc<TimeSpan.FromHours(minimumHours)) throw new BusinessException($"Crew requires {minimumHours} hours rest."); }
+ public static async Task EnsureCapacity(AeroDbContext db,Vehicle v,DateTime pickup) { var count=await db.TransportAssignments.CountAsync(x=>x.VehicleId==v.Id&&x.PickupUtc>=pickup.AddMinutes(-30)&&x.PickupUtc<=pickup.AddMinutes(30)&&x.Status!="Cancelled"); if(count>=v.Capacity) throw new BusinessException("Vehicle capacity exceeded."); }
+ public static async Task EnsureGateAvailable(AeroDbContext db,string airport,string gate,DateTime departure,DateTime arrival,Guid? exclude=null) { if(await db.Flights.AnyAsync(x=>x.Id!=exclude&&x.AirportCode==airport&&x.Gate==gate&&x.Status!="Cancelled"&&x.DepartureUtc<arrival&&x.ArrivalUtc>departure)) throw new BusinessException("Gate is already allocated during this period."); }
+}
+public sealed class BusinessException(string message):Exception(message);
+public sealed class PassCache(IConnectionMultiplexer redis) { public async Task Set(EntryPass p) { var ttl=p.ValidToUtc-DateTime.UtcNow; if(ttl>TimeSpan.Zero) await redis.GetDatabase().StringSetAsync($"pass:{p.PassNumber}",JsonSerializer.Serialize(p),ttl); } public Task Remove(string number)=>redis.GetDatabase().KeyDeleteAsync($"pass:{number}"); public async Task<EntryPass?> Get(string number) { var value=await redis.GetDatabase().StringGetAsync($"pass:{number}"); return value.IsNullOrEmpty?null:JsonSerializer.Deserialize<EntryPass>(value!); } public static string Hash(string token)=>Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(token))); }
+
