@@ -1,196 +1,83 @@
-version: '3.8'
-
 services:
-  # SQL Server Database
   sqlserver:
     image: mcr.microsoft.com/mssql/server:2022-latest
-    container_name: aeroops-sqlserver
     environment:
       ACCEPT_EULA: "Y"
-      MSSQL_SA_PASSWORD: "${SA_PASSWORD:-AeroOps123!@#}"
-    ports:
-      - "1433:1433"
-    volumes:
-      - sql-data:/var/opt/mssql
-    networks:
-      - aeroops-network
+      MSSQL_SA_PASSWORD: "${SA_PASSWORD}"
+    ports: ["1433:1433"]
+    volumes: [sql-data:/var/opt/mssql]
     healthcheck:
-      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P '$$MSSQL_SA_PASSWORD' -C -Q 'select 1'"]
+      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P \"$$MSSQL_SA_PASSWORD\" -C -Q 'select 1'"]
       interval: 10s
       timeout: 5s
       retries: 15
-    restart: unless-stopped
 
-  # Redis Cache
   redis:
     image: redis:7.2-alpine
-    container_name: aeroops-redis
-    ports:
-      - "6379:6379"
+    ports: ["6379:6379"]
     command: redis-server --appendonly yes
-    volumes:
-      - redis-data:/data
-    networks:
-      - aeroops-network
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-    restart: unless-stopped
+    volumes: [redis-data:/data]
 
-  # Kafka Message Broker
   kafka:
-    image: bitnami/kafka:3.7
-    container_name: aeroops-kafka
-    ports:
-      - "9092:9092"
+    image: apache/kafka:3.9.2
+    ports: ["9092:9092"]
     environment:
-      KAFKA_CFG_NODE_ID: 1
-      KAFKA_CFG_PROCESS_ROLES: "broker,controller"
-      KAFKA_CFG_CONTROLLER_QUORUM_VOTERS: "1@kafka:9093"
-      KAFKA_CFG_LISTENERS: "PLAINTEXT://:9092,CONTROLLER://:9093"
-      KAFKA_CFG_ADVERTISED_LISTENERS: "PLAINTEXT://kafka:9092"
-      KAFKA_CFG_LISTENER_SECURITY_PROTOCOL_MAP: "CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT"
-      KAFKA_CFG_CONTROLLER_LISTENER_NAMES: "CONTROLLER"
-      ALLOW_PLAINTEXT_LISTENER: "yes"
-    volumes:
-      - kafka-data:/bitnami/kafka
-    networks:
-      - aeroops-network
-    restart: unless-stopped
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: "broker,controller"
+      KAFKA_CONTROLLER_QUORUM_VOTERS: "1@kafka:9093"
+      KAFKA_LISTENERS: "PLAINTEXT://:9092,CONTROLLER://:9093"
+      KAFKA_ADVERTISED_LISTENERS: "PLAINTEXT://kafka:9092"
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: "CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT"
+      KAFKA_CONTROLLER_LISTENER_NAMES: "CONTROLLER"
+      KAFKA_INTER_BROKER_LISTENER_NAME: "PLAINTEXT"
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+    volumes: [kafka-data:/var/lib/kafka/data]
 
-  # Backend API
   api:
-    build:
-      context: .
-      dockerfile: Dockerfile.api
-    container_name: aeroops-api
+    build: ./src/AeroOps.Api
     environment:
-      ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Development}
-      ASPNETCORE_URLS: http://+:80
-      ConnectionStrings__SqlServer: "Server=sqlserver,1433;Database=AeroOps;User Id=sa;Password=${SA_PASSWORD:-AeroOps123!@#};TrustServerCertificate=True"
-      ConnectionStrings__Redis: "redis:6379"
-      Kafka__BootstrapServers: "kafka:9092"
-      Jwt__Secret: "${JWT_KEY:-your-super-secret-jwt-key-change-this-in-production}"
-      Jwt__Issuer: "aeroops-api"
-      Jwt__Audience: "aeroops-app"
-      AllowedOrigins__0: "http://localhost:3000"
-      AllowedOrigins__1: "http://frontend:80"
-      AllowedOrigins__2: "http://127.0.0.1:3000"
-    ports:
-      - "52010:80"
-    networks:
-      - aeroops-network
+      ASPNETCORE_URLS: http://+:8080
+      ConnectionStrings__SqlServer: "Server=sqlserver,1433;Database=AeroOps;User Id=sa;Password=${SA_PASSWORD};TrustServerCertificate=True"
+      ConnectionStrings__Redis: redis:6379
+      Kafka__BootstrapServers: kafka:9092
+      Jwt__Key: "${JWT_KEY}"
     depends_on:
-      sqlserver:
-        condition: service_healthy
-      redis:
-        condition: service_started
-      kafka:
-        condition: service_started
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:80/health"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-      start_period: 40s
-    restart: unless-stopped
+      sqlserver: { condition: service_healthy }
+      redis: { condition: service_started }
+      kafka: { condition: service_started }
 
-  # Gateway (Reverse Proxy)
   gateway:
-    build:
-      context: .
-      dockerfile: Dockerfile.gateway
-    container_name: aeroops-gateway
+    build: ./src/AeroOps.Gateway
     environment:
-      ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Development}
-      ASPNETCORE_URLS: http://+:80
-    ports:
-      - "52008:80"
-    networks:
-      - aeroops-network
-    depends_on:
-      - api
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:80/health"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-      start_period: 40s
-    restart: unless-stopped
+      ASPNETCORE_URLS: http://+:8080
+    ports: ["52008:8080"]
+    depends_on: [api]
 
-  # Frontend (React + Nginx)
-  frontend:
-    build:
-      context: .
-      dockerfile: Dockerfile.frontend
-    container_name: aeroops-frontend
-    ports:
-      - "3000:80"
-    networks:
-      - aeroops-network
-    depends_on:
-      - api
-      - gateway
-    environment:
-      VITE_API_URL: "http://api:80"
-      VITE_GATEWAY_URL: "http://gateway:80"
-    healthcheck:
-      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://localhost:80/health"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-      start_period: 10s
-    restart: unless-stopped
+  web:
+    build: ./src/aeroops-web
+    ports: ["3000:80"]
+    depends_on: [gateway]
 
-  # Prometheus (Metrics Collection)
   prometheus:
     image: prom/prometheus:v2.52.0
-    container_name: aeroops-prometheus
-    ports:
-      - "9090:9090"
-    volumes:
-      - ./infrastructure/prometheus.yml:/etc/prometheus/prometheus.yml:ro
-      - prometheus-data:/prometheus
-    command:
-      - '--config.file=/etc/prometheus/prometheus.yml'
-      - '--storage.tsdb.path=/prometheus'
-    networks:
-      - aeroops-network
-    restart: unless-stopped
+    ports: ["9090:9090"]
+    volumes: ["./infrastructure/prometheus.yml:/etc/prometheus/prometheus.yml:ro"]
 
-  # Grafana (Monitoring & Dashboards)
   grafana:
     image: grafana/grafana:11.0.0
-    container_name: aeroops-grafana
-    ports:
-      - "3001:3000"
+    ports: ["3001:3000"]
     environment:
-      GF_SECURITY_ADMIN_PASSWORD: "${GRAFANA_PASSWORD:-admin}"
-      GF_INSTALL_PLUGINS: "grafana-piechart-panel"
+      GF_SECURITY_ADMIN_PASSWORD: "${GRAFANA_PASSWORD}"
     volumes:
       - grafana-data:/var/lib/grafana
       - ./infrastructure/grafana/provisioning:/etc/grafana/provisioning:ro
-    networks:
-      - aeroops-network
-    depends_on:
-      - prometheus
-    restart: unless-stopped
+    depends_on: [prometheus]
 
 volumes:
-  sql-data:
-    driver: local
-  redis-data:
-    driver: local
-  kafka-data:
-    driver: local
-  prometheus-data:
-    driver: local
-  grafana-data:
-    driver: local
-
-networks:
-  aeroops-network:
-    driver: bridge
-
+  sql-data: {}
+  redis-data: {}
+  kafka-data: {}
+  grafana-data: {}
