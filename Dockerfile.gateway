@@ -1,6 +1,6 @@
 # Multi-stage build for AeroOps.Gateway
 # Stage 1: Build
-FROM mcr.microsoft.com/dotnet/sdk:7.0 AS builder
+FROM mcr.microsoft.com/dotnet/sdk:8.0 AS builder
 
 WORKDIR /src
 
